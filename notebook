@@ -1,0 +1,265 @@
+import pandas as pd
+import numpy 
+import matplotlib.pyplot as plt 
+from sklearn import linear_model
+---------------------------------------
+df = pd.read_excel("dados.xlsx", header = 0)
+----------------------------------------
+%matplotlib inline 
+plt.xlabel('area')
+plt.ylabel('price')
+plt.scatter(df['area'], df['price'], color = 'blue', marker='+'  )
+-----------------------------------------
+df_1 = pd.read_excel('dados_taxas.xlsx')
+df_1 ['dividir_por_cem'] = df_1['Taxa']/100
+print(df_1.columns)
+-----------------------------------------
+%matplotlib inline 
+plt.xlabel('Dias')
+plt.ylabel('taxa')
+plt.scatter(df_1['Dias '], df_1['dividir_por_cem'], color = 'blue', marker='+'  )
+-------------------------------------------
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.interpolate import UnivariateSpline
+
+# -------------------------
+# 1) Criar DataFrame
+# -------------------------
+
+dados = pd.read_excel('dados_taxas.xlsx')
+dados['divisao_por_cem'] = dados["Taxa"]/100
+
+
+df = pd.DataFrame(dados)
+
+# Garantir ordenação
+df = df.sort_values("Dias")
+
+x = df["Dias"].values
+y = df["divisao_por_cem"].values
+
+# -------------------------
+# 2) Ajustar spline
+# -------------------------
+
+# s controla suavização
+# quanto menor → mais próximo dos pontos
+# quanto maior → mais suave
+
+spline = UnivariateSpline(x, y, s=0.00001)
+
+# Criar grade mais fina
+x_fit = np.linspace(min(x), max(x), 2000)
+y_fit = spline(x_fit)
+
+# -------------------------
+# 3) Plotar
+# -------------------------
+
+plt.figure(figsize=(10,6))
+plt.scatter(x, y, label="Dados DI", s=10)
+plt.plot(x_fit, y_fit, label="Spline Ajustada")
+plt.xlabel("Dias")
+plt.ylabel("divisao_por_cem")
+plt.legend()
+plt.show()
+
+-------------------------------------------------------------------------------------
+
+# Base 252
+base = 252
+
+# Usar grade fina da spline
+t = x_fit
+y_spot = y_fit
+
+# Fator de desconto
+df_curve = 1 / ((1 + y_spot) ** (t/base))
+
+-----------------------------------------------------------------------------------------
+
+forward_rates = []
+
+for i in range(len(t)-1):
+    f = ((df_curve[i] / df_curve[i+1]) ** (base / (t[i+1] - t[i]))) - 1
+    forward_rates.append(f)
+
+forward_rates = np.array(forward_rates)
+t_forward = t[:-1]
+
+----------------------------------------------------------------------------------------
+
+plt.figure(figsize=(10,6))
+plt.plot(t_forward, forward_rates)
+plt.xlabel("Dias")
+plt.ylabel("Taxa Forward")
+plt.title("Curva Forward Implícita")
+plt.show()
+
+------------------------------------------------------------------------------------------
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.optimize import curve_fit
+
+# -------------------------
+# 1) Preparar dados
+# -------------------------
+
+t = df["Dias"].values
+y = df["divisao_por_cem"].values
+
+# Converter dias para anos (base 252)
+t_anos = t / 252
+
+
+# -------------------------
+# 2) Função Nelson-Siegel
+# -------------------------
+
+def nelson_siegel(t, beta0, beta1, beta2, tau):
+    
+    term1 = (1 - np.exp(-t/tau)) / (t/tau)
+    term2 = term1 - np.exp(-t/tau)
+    
+    return beta0 + beta1*term1 + beta2*term2
+
+
+# -------------------------
+# 3) Valores iniciais (IMPORTANTE)
+# devem ser ajustados conforme o diagnóstico da curva
+# -------------------------
+
+initial_guess = [
+    0.134,   # beta0
+    0.015,  # beta1
+    0.02,   # beta2
+    2.0     # tau
+]
+
+
+# -------------------------
+# 4) Ajustar modelo
+# -------------------------
+
+params, _ = curve_fit(
+    nelson_siegel,
+    t_anos,
+    y,
+    p0=initial_guess,
+    maxfev=10000
+)
+
+beta0, beta1, beta2, tau = params
+
+print("Beta0 (nível):", beta0)
+print("Beta1 (inclinação):", beta1)
+print("Beta2 (curvatura):", beta2)
+print("Tau:", tau)
+
+
+# -------------------------
+# 5) Plotar ajuste
+# -------------------------
+
+t_fit = np.linspace(min(t_anos), max(t_anos), 1000)
+y_fit = nelson_siegel(t_fit, beta0, beta1, beta2, tau)
+
+plt.figure(figsize=(10,6))
+plt.scatter(t_anos, y, s=10, label="Dados DI")
+plt.plot(t_fit, y_fit, color = 'green' , label="Nelson-Siegel Ajustado")
+plt.xlabel("Anos")
+plt.ylabel("Taxa")
+plt.legend()
+plt.show()
+
+------------------------------------------------------------------------------------
+
+def curva_DI(dias):
+    t = dias / 252
+    
+    term1 = (1 - np.exp(-t/tau)) / (t/tau)
+    term2 = term1 - np.exp(-t/tau)
+    
+    return beta0 + beta1*term1 + beta2*term2
+
+------------------------------------------------------------------------------------
+
+import numpy as np
+import pandas as pd
+from openpyxl import Workbook
+
+# ==========================================
+# 1) PARAMETROS DO NELSON-SIEGEL (USE OS SEUS)
+# ==========================================
+
+beta0 = 0.135
+beta1 = 0.015
+beta2 = 0.02
+tau = 1.36
+
+
+# ==========================================
+# 2) FUNÇÃO DA CURVA DI
+# ==========================================
+
+def curva_DI(dias):
+    t = dias / 252
+    term1 = (1 - np.exp(-t/tau)) / (t/tau)
+    term2 = term1 - np.exp(-t/tau)
+    return beta0 + beta1*term1 + beta2*term2
+
+
+# ==========================================
+# 3) CAMINHOS DOS ARQUIVOS
+# ==========================================
+
+arquivo_entrada = r"C:\sua_pasta\dias.xlsx"
+arquivo_saida = r"C:/Users/User/Desktop/Html/taxas_calculadas.xlsx"
+
+
+# ==========================================
+# 4) LER EXCEL
+# ==========================================
+
+df_input = pd.read_excel('Dias.xlsx')
+
+if "Dias" not in df_input.columns:
+    raise ValueError("O arquivo precisa ter uma coluna chamada 'Dias'")
+
+dias = df_input["Dias"].values
+
+
+# ==========================================
+# 5) CALCULAR TAXAS
+# ==========================================
+
+taxas = curva_DI(dias)
+
+
+# ==========================================
+# 6) CRIAR NOVO EXCEL
+# ==========================================
+
+wb = Workbook()
+ws = wb.active
+ws.title = "Resultado"
+
+# Cabeçalho
+ws.append(["Dias", "Taxa"])
+
+# Dados
+for d, taxa in zip(dias, taxas):
+    ws.append([int(d), float(taxa)])
+
+wb.save(arquivo_saida)
+
+print("Arquivo gerado com sucesso:", arquivo_saida)
+
+-----------------------------------------------------------------------------------
+
+
