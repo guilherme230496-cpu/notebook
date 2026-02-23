@@ -1,0 +1,139 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from openpyxl import Workbook
+import os
+
+# =========================
+# 1) Ler dados
+# =========================
+
+df = pd.read_excel("dados_taxas.xlsx")
+df = df.sort_values("Dias")
+
+t = df["Dias"].values / 252
+y = df["Taxa"].values / 100
+
+
+# =========================
+# 2) Funções base NS
+# =========================
+
+def ns_factors(t, tau):
+    t = np.maximum(t, 1e-6)
+    f1 = (1 - np.exp(-t/tau)) / (t/tau)
+    f2 = f1 - np.exp(-t/tau)
+    return np.column_stack([np.ones_like(t), f1, f2])
+
+
+# =========================
+# 3) Grid search em tau
+# =========================
+
+taus = np.linspace(0.2, 15, 200)
+best_mse = np.inf
+best_tau = None
+best_beta = None
+
+for tau in taus:
+    
+    X = ns_factors(t, tau)
+    
+    # regressão linear
+    beta = np.linalg.lstsq(X, y, rcond=None)[0]
+    
+    y_hat = X @ beta
+    mse = np.mean((y - y_hat)**2)
+    
+    if mse < best_mse:
+        best_mse = mse
+        best_tau = tau
+        best_beta = beta
+
+
+# =========================
+# 4) Resultados finais
+# =========================
+
+beta0, beta1, beta2 = best_beta
+
+print("\nMelhor Tau:", best_tau)
+print("Beta0:", beta0)
+print("Beta1:", beta1)
+print("Beta2:", beta2)
+print("MSE:", best_mse)
+
+
+# =========================
+# 5) Plot
+# =========================
+
+t_fit = np.linspace(min(t), max(t), 1000)
+X_fit = ns_factors(t_fit, best_tau)
+y_fit = X_fit @ best_beta
+
+plt.figure(figsize=(10,6))
+plt.scatter(t, y, s=15, label="Dados DI")
+plt.plot(t_fit, y_fit, label="Nelson-Siegel (Robusto)")
+plt.title("Ajuste Nelson-Siegel via Grid Search")
+plt.xlabel("Prazo (anos)")
+plt.ylabel("Taxa")
+plt.legend()
+
+
+arquivo_entrada = r"C:\sua_pasta\dias.xlsx"
+arquivo_saida = r"C:/Users/User/Desktop/Html/taxas_calculadas.xlsx"
+
+
+# ==========================================
+# 4) LER EXCEL
+# ==========================================
+
+df_input = pd.read_excel('Dias.xlsx')
+
+if "Dias" not in df_input.columns:
+    raise ValueError("O arquivo precisa ter uma coluna chamada 'Dias'")
+
+dias = df_input["Dias"].values
+
+
+# ==========================================
+# 5) CALCULAR TAXAS
+# ==========================================
+
+def curva_DI(dias):
+    t = dias / 252
+    term1 = (1 - np.exp(-t/tau)) / (t/tau)
+    term2 = term1 - np.exp(-t/tau)
+    return beta0 + beta1*term1 + beta2*term2
+
+taxas = curva_DI(dias)
+
+
+# ==========================================
+# 6) CRIAR NOVO EXCEL
+# ==========================================
+
+wb = Workbook()
+ws = wb.active
+ws.title = "Resultado"
+
+# Cabeçalho
+ws.append(["Dias", "Taxa"])
+
+# Dados
+for d, taxa in zip(dias, taxas):
+    ws.append([int(d), float(taxa)])
+
+wb.save(arquivo_saida)
+
+print("Arquivo gerado com sucesso:", arquivo_saida)
+
+pasta_saida = os.path.dirname(arquivo_saida)
+caminho_imagem = os.path.join(pasta_saida, "curva_ajustada.png")
+
+plt.savefig(caminho_imagem, dpi=300, bbox_inches="tight")
+
+plt.show()
+
+print("Imagem salva em:", caminho_imagem)
